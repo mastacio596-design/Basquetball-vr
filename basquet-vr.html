@@ -2,12 +2,13 @@
 <html lang="es"><meta charset="utf-8"><title>Básquet VR</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style>body{margin:0;background:#123;color:#fff;font:16px sans-serif;overflow:hidden}button{position:fixed;left:50%;bottom:30px;transform:translateX(-50%);padding:16px 30px;font-size:20px}</style>
-<button id="b">Entrar en VR</button>
+<button id="b">Entrar con VR Box</button>
 <script src="https://cdn.jsdelivr.net/npm/three@0.149.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/hands.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.2/dist/peerjs.min.js"></script>
 <script>
-const T=THREE,V=(x=0,y=0,z=0)=>new T.Vector3(x,y,z),$=s=>document.getElementById(s);
-const R=new T.WebGLRenderer({antialias:true});R.setSize(innerWidth,innerHeight);R.xr.enabled=true;R.shadowMap.enabled=true;document.body.append(R.domElement);
+const PI=Math.PI,T=THREE,V=(x=0,y=0,z=0)=>new T.Vector3(x,y,z),$=s=>document.getElementById(s);
+const R=new T.WebGLRenderer({antialias:true});R.setSize(innerWidth,innerHeight);R.shadowMap.enabled=true;document.body.append(R.domElement);
 const S=new T.Scene(),cam=new T.PerspectiveCamera(75,innerWidth/innerHeight,.05,200),rig=new T.Group();cam.position.y=1.6;rig.add(cam);S.add(rig);rig.position.z=2;
 const sun=new T.DirectionalLight(0xffffff,.8);sun.position.set(5,15,8);sun.castShadow=true;Object.assign(sun.shadow.camera,{left:-12,right:12,top:12,bottom:-12});S.add(sun,new T.HemisphereLight(0xcfe8ff,0x555555,.7));
 const mat=c=>new T.MeshLambertMaterial({color:c});
@@ -36,9 +37,29 @@ const holo=c=>new T.MeshBasicMaterial({color:c,wireframe:true});
 function hand(c){const g=new T.Group();g.j=[];for(let i=0;i<25;i++)g.j.push(mesh(ball3(i?.011:.025),c,g));return g}
 const joints=['wrist','thumb-metacarpal','thumb-phalanx-proximal','thumb-phalanx-distal','thumb-tip'];
 for(const f of['index','middle','ring','pinky'])for(const p of['-finger-metacarpal','-finger-phalanx-proximal','-finger-phalanx-intermediate','-finger-phalanx-distal','-finger-tip'])joints.push(f+p);
-const H=[0,1].map(i=>{const src=R.xr.getHand(i);rig.add(src);const vis=hand(0xffffff);S.add(vis);
+const LM=[0,1,2,3,4];for(const b of[5,9,13,17])LM.push(-b,b,b+1,b+2,b+3);
+function hands(res){const L=res.multiHandLandmarks||[],now=performance.now(),used=[];
+ L.forEach((l,k)=>{let i=res.multiHandedness[k].label=='Left'?1:0;if(used[i])i=1-i;used[i]=1;const h=H[i],w=res.multiHandWorldLandmarks[k],d=.45,hh=d*.84,ww=hh*res.image.width/res.image.height,m=h.src.visible?.55:1;
+  const P=n=>V((l[0].x-.5)*ww+w[n].x-w[0].x,(.5-l[0].y)*hh-(w[n].y-w[0].y),-d-(w[n].z-w[0].z));
+  joints.forEach((n,q)=>h.src.joints[n].position.lerp(LM[q]<0?P(0).lerp(P(-LM[q]),.4):P(LM[q]),m));h.seen=now;h.src.visible=true});
+ H.forEach(h=>{if(now-h.seen>350)h.src.visible=false})}
+async function startCam(){const v=document.createElement('video');v.playsInline=v.muted=true;v.srcObject=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment',width:640,height:480}});await v.play();
+ const mp=new Hands({locateFile:f=>'https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/'+f});mp.setOptions({maxNumHands:2,modelComplexity:0,minDetectionConfidence:.6,minTrackingConfidence:.5});mp.onResults(hands);
+ const loop=async()=>{try{await mp.send({image:v})}catch(e){}requestAnimationFrame(loop)};loop()}
+// Vista doble y giro de cabeza
+const eyes=[-.032,.032].map(x=>{const e=new T.PerspectiveCamera(80,1,.05,300);e.position.x=x;cam.add(e);return e});
+function stereo(){const w=innerWidth/2,h=innerHeight;S.updateMatrixWorld();R.setScissorTest(true);eyes.forEach((e,i)=>{e.aspect=w/h;e.updateProjectionMatrix();R.setViewport(i*w,0,w,h);R.setScissor(i*w,0,w,h);R.render(S,e)})}
+addEventListener('resize',()=>R.setSize(innerWidth,innerHeight));
+let yaw0=null;const E=new T.Euler(),qx=new T.Quaternion(-Math.SQRT1_2,0,0,Math.SQRT1_2),qs=new T.Quaternion();
+function turn(e){if(e.alpha==null)return;const m=PI/180;E.set(e.beta*m,e.alpha*m,-e.gamma*m,'YXZ');cam.quaternion.setFromEuler(E).multiply(qx).multiply(qs.setFromAxisAngle(V(0,0,1),-(screen_().angle)*m));
+ const y=new T.Euler().setFromQuaternion(cam.quaternion,'YXZ').y;if(yaw0===null)yaw0=y;cam.quaternion.premultiply(qs.setFromAxisAngle(V(0,1,0),-yaw0))}
+const screen_=()=>window.screen.orientation||{angle:window.orientation||0};
+// Huesos
+const ivory=mat(0xf2ead8),shaft=new T.CylinderGeometry(.0055,.0055,1,8),UP=V(0,1,0);
+const BONES=[[0,1],[1,2],[2,3],[3,4]];for(let b=5;b<25;b+=5){BONES.push([0,b]);for(let k=0;k<4;k++)BONES.push([b+k,b+k+1])}
+const H=[0,1].map(i=>{const src=new T.Group();src.visible=false;src.joints={};for(const n of joints){const o=new T.Object3D();cam.add(o);src.joints[n]=o}const vis=hand(0xffffff);S.add(vis);
  const ctl=new T.Group();S.add(ctl);mesh(new T.CylinderGeometry(.022,.028,.12,10),0xeeeeee,ctl,0,-.03,.02).rotation.x=.7;mesh(new T.CylinderGeometry(.038,.038,.025,16),0xdddddd,ctl,0,.035,-.01);mesh(ball3(.012),0x222222,ctl,0,.055,-.01);mesh(box(.002,.002,3),new T.MeshBasicMaterial({color:0x2090ff}),ctl,0,.03,-1.5);
- const h={src,vis,ctl,side:'',on:false,pinch:false,was:false,hist:[],p:V()};src.addEventListener('connected',e=>h.side=e.data.handedness);return h});
+ const tipDot=mesh(ball3(.006),0x40ffd0,S),bones=BONES.map(()=>mesh(shaft,ivory,S));const h={src,vis,ctl,tipDot,bones,seen:0,side:i?'right':'left',on:false,pinch:false,was:false,hist:[],p:V()};return h});
 function paint(){const m=holo(SU[save.suit][1]);H.forEach(h=>h.vis.j.forEach(j=>j.material=m))}
 const J=(h,n)=>h.src.joints&&h.src.joints[n];
 const wp=(h,n)=>J(h,n).getWorldPosition(V());
@@ -101,36 +122,38 @@ let last='me',tick=0,seq=0,host=false;
 function send(s){if(!conn||!conn.open)return;conn.send({p:[cam.getWorldPosition(V()).x,rig.position.y,cam.getWorldPosition(V()).z],h:H.map(h=>h.p.toArray()),own:owner,n:seq,b:B.position.toArray(),s:s?score:0})}
 const clock=new T.Clock(),ray=new T.Raycaster();
 R.setAnimationLoop(()=>{const dt=Math.min(clock.getDelta(),.033),menuOn=state=='menu';cool-=dt;let thumbsL=false;
- H.forEach((h,i)=>{h.on=!!(J(h,'index-finger-tip')&&h.src.visible);const ctlOn=h.on&&menuOn&&screen!='name';h.ctl.visible=ctlOn;h.vis.visible=h.on&&!ctlOn;if(!h.on){if(holder===h)holder=null;return}
+ H.forEach((h,i)=>{h.on=!!(J(h,'index-finger-tip')&&h.src.visible);const ctlOn=h.on&&menuOn&&screen!='name';h.ctl.visible=false;h.vis.visible=h.on;h.tipDot.visible=h.on&&menuOn;h.bones.forEach(b=>b.visible=h.on);if(!h.on){if(holder===h)holder=null;return}
   joints.forEach((n,k)=>{const j=J(h,n);if(j)j.getWorldPosition(h.vis.j[k].position)});
+  BONES.forEach(([a,b],k)=>{const p=h.vis.j[a].position,d=h.vis.j[b].position.clone().sub(p),m=h.bones[k];m.position.copy(p).addScaledVector(d,.5);m.scale.y=d.length();m.quaternion.setFromUnitVectors(UP,d.normalize())});
   const tip=wp(h,'index-finger-tip'),th=wp(h,'thumb-tip'),palm=wp(h,'middle-finger-phalanx-proximal');h.p.copy(palm);
   h.was=h.pinch;h.pinch=tip.distanceTo(th)<(h.was?.04:.022);
   const I=ext(h,'index'),M=ext(h,'middle'),Rg=ext(h,'ring'),P=ext(h,'pinky'),up=!I&&!M&&!Rg&&!P&&th.y-wp(h,'thumb-phalanx-proximal').y>.04;
   h.ctl.position.copy(wp(h,'wrist').lerp(palm,.7));const dir=palm.clone().sub(wp(h,'wrist')).normalize();h.ctl.lookAt(h.ctl.position.clone().sub(dir));
-  if(menuOn){let hit;if(ctlOn){ray.set(h.ctl.position,dir);if(h.pinch&&!h.was)hit=ray.intersectObjects(btns)[0]?.object}
-   else{const q=ui.worldToLocal(tip.clone()),near=q.z<.012&&q.z>-.06;if(near&&!h.poke){hit=btns.find(b=>Math.abs(q.x-b.position.x)<b.geometry.parameters.width/2&&Math.abs(q.y-b.position.y)<b.geometry.parameters.height/2)}h.poke=q.z<.03&&q.z>-.08&&near}
-   if(hit)hit.fn();return}
+  if(menuOn){const eye=cam.getWorldPosition(V());ray.set(eye,tip.clone().sub(eye).normalize());const x=ray.intersectObjects(btns)[0],o=x&&x.object;h.tipDot.position.copy(x?x.point:tip);
+   if(o){const k=o.position.x+','+o.position.y;if(h.over!==k){h.over=k;h.t=0;h.done=false}h.t+=dt;h.tipDot.scale.setScalar(2.5-Math.min(h.t,.8)*1.8);if(!h.done&&(h.t>.8||h.pinch&&!h.was)){h.done=true;o.fn()}}else h.over=null;return}
   if(h.side=='left'){thumbsL=up;}
   if(h.side=='right'){if(I&&!Rg&&!P){const d=tip.clone().sub(wp(h,'index-finger-phalanx-proximal'));d.y=0;if(d.lengthSq()>.0004)rig.position.addScaledVector(d.normalize(),(M?4.5:1.8)*dt)}
    if(up&&rig.position.y==0)vy=4}
   h.hist.push([h.p.clone().sub(rig.position),dt]);if(h.hist.length>6)h.hist.shift();
   const fist=!I&&!M&&!Rg&&!up,grab=h.pinch||fist;
-  if(grab&&!h.grab&&h.p.distanceTo(B.position)<.3){holder=h;owner=true;seq++;last='me'}
-  if(!grab&&holder===h){holder=null;const a=h.hist[0],t=h.hist.slice(1).reduce((s,x)=>s+x[1],0)||dt;vel.copy(h.p).sub(rig.position).sub(a[0]).divideScalar(t).multiplyScalar(1.35);
-   const aim=RIM.clone().sub(B.position).setY(0),flat=vel.clone().setY(0);if(vel.y>1.5&&flat.angleTo(aim)<.4){const g=vel.clone();throwAt(B.position,0);vel.lerp(g,.35)}cool=.2}
+  const eye=cam.getWorldPosition(V()),see=B.position.clone().sub(eye),aimed=see.angleTo(h.p.clone().sub(eye))<.35&&see.length()<3,near=Math.hypot(see.x,see.z)<1.6;
+  if(grab&&!h.grab&&(aimed||near)){holder=h;owner=true;last='me';seq++}
+  if(!grab&&holder===h){holder=null;const a=h.hist[0],t=h.hist.slice(1).reduce((s,x)=>s+x[1],0)||dt;vel.copy(h.p).sub(rig.position).sub(a[0]).divideScalar(t);
+   const look=cam.getWorldDirection(V()).setY(0).normalize(),to=RIM.clone().sub(B.position).setY(0),up=vel.y;
+   if(up>.6&&look.angleTo(to)<.5)throwAt(B.position,Math.min(2.5,Math.abs(up-1.8)*.7));else{vel.multiplyScalar(1.5).addScaledVector(look,2+Math.max(0,up)*2)}cool=.2}
   h.grab=grab});
  if(state=='play'){vy-=9.8*dt;rig.position.y=Math.max(0,rig.position.y+vy*dt);if(!rig.position.y)vy=Math.max(vy,0);rig.position.x=T.MathUtils.clamp(rig.position.x,-8,8);rig.position.z=T.MathUtils.clamp(rig.position.z,-11,11);
-  exitT=thumbsL?exitT+dt:0;if(exitT>1.5){msg='';menu();return R.render(S,cam)}
+  exitT=thumbsL?exitT+dt:0;if(exitT>1.5){msg='';menu();return stereo()}
   const me=cam.getWorldPosition(V());
   bots.forEach((b,i)=>{const has=holder===b,near=bots.every(o=>o===b||o.position.distanceTo(B.position)>=b.position.distanceTo(B.position));
    const goal=has?V(i*3-1.5,0,-5):holder&&holder.position?V(i?2:-2,0,-6):near?B.position.clone():me.clone();goal.y=0;const d=goal.sub(b.position),l=d.length();if(l>.3)b.position.addScaledVector(d,Math.min(1,2.3*dt/l));
    b.rotation.y=Math.atan2(RIM.x-b.position.x,RIM.z-b.position.z)+Math.PI;b.hands.forEach((a,k)=>a.position.set(b.position.x+(k?.3:-.3),has?1.3:1.05,b.position.z));
    if(has){b.t+=dt;B.position.set(b.position.x,1.4,b.position.z-.25);if(b.t>2){holder=null;cool=.6;last='bot';throwAt(B.position,1.4)}}
    else if(cool<=0&&B.position.y<2&&Math.hypot(B.position.x-b.position.x,B.position.z-b.position.z)<.45&&(!holder||holder.position||Math.random()<dt*.7)){holder=b;b.t=0;cool=1;last='bot'}});
-  if(holder&&holder.p)B.position.copy(holder.p).y+=.05;
+  if(holder&&holder.p){const d=holder.p.clone().sub(cam.getWorldPosition(V())).normalize();B.position.copy(holder.p).addScaledVector(d,.2)}
   else if(!holder){if(owner){physics(dt)}else last='rival'}
   if((tick+=dt)>.05){tick=0;send()}}
- R.render(S,cam)});
-$('b').onclick=async()=>{try{const s=await navigator.xr.requestSession('immersive-vr',{requiredFeatures:['local-floor'],optionalFeatures:['hand-tracking']});await R.xr.setSession(s);$('b').hidden=true;s.onend=()=>$('b').hidden=false}catch(e){$('b').textContent='Ábrelo en el navegador del Quest (con https)'}};
+ stereo()});
+document.getElementById('b').onclick=async ev=>{const t=ev.target;try{if(window.DeviceOrientationEvent&&DeviceOrientationEvent.requestPermission)await DeviceOrientationEvent.requestPermission();addEventListener('deviceorientation',turn);t.textContent='Cargando manos…';await startCam();t.hidden=true;document.documentElement.requestFullscreen&&document.documentElement.requestFullscreen().catch(()=>{})}catch(x){t.textContent='Permite la cámara y el movimiento (usa https)'}};
 stadium();paint();if(save.name){claim(save.name);show('main')}else show('name');
 </script></html>
