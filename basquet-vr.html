@@ -8,9 +8,9 @@
 <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.2/dist/peerjs.min.js"></script>
 <script>
 const PI=Math.PI,T=THREE,V=(x=0,y=0,z=0)=>new T.Vector3(x,y,z),$=s=>document.getElementById(s);
-const R=new T.WebGLRenderer({antialias:true});R.setSize(innerWidth,innerHeight);R.shadowMap.enabled=true;document.body.append(R.domElement);
+const R=new T.WebGLRenderer({antialias:true});R.setSize(innerWidth,innerHeight);R.shadowMap.enabled=true;R.shadowMap.type=T.PCFSoftShadowMap;R.setPixelRatio(Math.min(devicePixelRatio,1.5));document.body.append(R.domElement);
 const S=new T.Scene(),cam=new T.PerspectiveCamera(75,innerWidth/innerHeight,.05,200),rig=new T.Group();cam.position.y=1.6;rig.add(cam);S.add(rig);rig.position.z=2;
-const sun=new T.DirectionalLight(0xffffff,.8);sun.position.set(5,15,8);sun.castShadow=true;Object.assign(sun.shadow.camera,{left:-12,right:12,top:12,bottom:-12});S.add(sun,new T.HemisphereLight(0xcfe8ff,0x555555,.7));
+const sun=new T.DirectionalLight(0xffffff,.8);sun.position.set(5,15,8);sun.castShadow=true;sun.shadow.mapSize.set(1024,1024);Object.assign(sun.shadow.camera,{left:-12,right:12,top:12,bottom:-12});S.add(sun,new T.HemisphereLight(0xcfe8ff,0x555555,.7));
 const mat=c=>new T.MeshLambertMaterial({color:c});
 function mesh(g,c,p,x=0,y=0,z=0){const m=new T.Mesh(g,typeof c=='object'?c:mat(c));m.position.set(x,y,z);m.castShadow=m.receiveShadow=true;p.add(m);return m}
 const box=(w,h,d)=>new T.BoxGeometry(w,h,d),ball3=r=>new T.SphereGeometry(r,16,12);
@@ -20,11 +20,23 @@ const store=()=>{try{localStorage.bvr=JSON.stringify(save)}catch(e){}};
 // Estadios: nombre, cielo, piso, líneas, edificios
 const ST=[['Calle',0x58aef0,0x9aa0a8,0x222222,0x9a4a3a],['Atardecer',0xf08a5a,0x8a6a60,0xffffff,0x4a3050],['Noche Neón',0x0a0a2a,0x202030,0x00ffee,0x3a1a6a],['Arena Pro',0x1a1a22,0xc08a48,0xffffff,0x702030],['Playa',0x80d8ff,0xe0c890,0x1060a0,0x20a070]];
 let world=new T.Group();S.add(world);
-function stadium(){S.remove(world);world=new T.Group();S.add(world);const[,sky,floor,line,bld]=ST[save.stad];S.background=new T.Color(sky);
- mesh(box(18,.1,24),floor,world,0,-.05,0);
+function tex(base,draw,w=512,h=512,rx=1,ry=1){const c=document.createElement('canvas');c.width=w;c.height=h;const g=c.getContext('2d');g.fillStyle='#'+new T.Color(base).getHexString();g.fillRect(0,0,w,h);draw(g,w,h);const t=new T.CanvasTexture(c);t.wrapS=t.wrapT=T.RepeatWrapping;t.repeat.set(rx,ry);t.anisotropy=R.capabilities.getMaxAnisotropy();return new T.MeshLambertMaterial({map:t})}
+// grano fino: asfalto, cuero y tela
+const grain=(n,s,a=.14)=>(g,w,h)=>{for(let i=0;i<n;i++){g.fillStyle=Math.random()<.5?`rgba(0,0,0,${a})`:`rgba(255,255,255,${a})`;g.fillRect(Math.random()*w,Math.random()*h,s,s)}};
+const planks=(g,w,h)=>{for(let x=0;x<w;x+=32){g.fillStyle=`rgba(60,30,0,${Math.random()*.25})`;g.fillRect(x,0,31,h);g.fillStyle='#0004';g.fillRect(x,0,1,h);g.fillRect(x,Math.random()*h,32,2)}grain(3000,2,.08)(g,w,h)};
+const facade=(g,w,h)=>{grain(1500,2)(g,w,h);for(let y=14;y<h-30;y+=48)for(let x=12;x<w-20;x+=40){g.fillStyle='#ddd';g.fillRect(x-3,y-3,30,36);const q=g.createLinearGradient(x,y,x+24,y+30),lit=save.stad==2&&Math.random()<.5;q.addColorStop(0,lit?'#ffe9a0':'#a8d4f0');q.addColorStop(1,lit?'#d09030':'#1c2c44');g.fillStyle=q;g.fillRect(x,y,24,30)}};
+function skydome(c){const low=new T.Color(c).lerp(new T.Color(0xffffff),save.stad==2?.15:.6),m=tex(c,(g,w,h)=>{const q=g.createLinearGradient(0,0,0,h/2);q.addColorStop(0,'#'+new T.Color(c).getHexString());q.addColorStop(1,'#'+low.getHexString());g.fillStyle=q;g.fillRect(0,0,w,h);
+ for(let n=0;n<0;n++){const x=Math.random()*w,y=100+Math.random()*300,z=25+Math.random()*50;for(let i=0;i<45;i++){const px=x+(Math.random()-.5)*z*5,py=y+(Math.random()-.6)*z,d=z*(.2+Math.random()*.5),p=g.createRadialGradient(px,py,0,px,py,d),a=save.stad==2?.1:.35;p.addColorStop(0,`rgba(255,255,255,${a})`);p.addColorStop(1,'rgba(255,255,255,0)');g.fillStyle=p;g.fillRect(px-d,py-d,2*d,2*d)}}},2048,1024);
+ mesh(new T.SphereGeometry(90,32,16),new T.MeshBasicMaterial({map:m.map,side:T.BackSide}),world).castShadow=false}
+const puffMap=tex(0,(g,w,h)=>{g.clearRect(0,0,w,h);for(let i=0;i<40;i++){const x=64+(Math.random()-.5)*50,y=64+(Math.random()-.5)*40,d=14+Math.random()*24,p=g.createRadialGradient(x,y-d*.3,0,x,y,d);p.addColorStop(0,'rgba(255,255,255,.55)');p.addColorStop(.6,'rgba(215,225,240,.3)');p.addColorStop(1,'rgba(200,212,232,0)');g.fillStyle=p;g.fillRect(x-d,y-d,2*d,2*d)}},128,128).map;
+let sky3d;
+function clouds(){sky3d=new T.Group();world.add(sky3d);const m=new T.SpriteMaterial({map:puffMap,depthWrite:false,color:save.stad==2?0x556088:save.stad==1?0xffd0b0:0xffffff});
+ for(let n=0;n<16;n++){const a=n/16*6.283+Math.random()*.3,d=45+Math.random()*25,y=16+Math.random()*22;for(let i=0;i<12;i++){const p=new T.Sprite(m),z=6+Math.random()*7;p.scale.set(z*1.4,z,1);p.position.set(Math.sin(a)*d+(Math.random()-.5)*16,y+(Math.random()-.3)*4,Math.cos(a)*d+(Math.random()-.5)*8);sky3d.add(p)}}}
+function stadium(){S.remove(world);world=new T.Group();S.add(world);const[,sky,floor,line,bld]=ST[save.stad];skydome(sky);clouds();
+ mesh(box(18,.1,24),save.stad==3?tex(floor,planks,512,512,2,2):tex(floor,grain(9000,2),512,512,4,5),world,0,-.05,0);
  for(const[r,x,z]of[[1.8,0,0],[6,0,-8]]){const l=mesh(new T.RingGeometry(r,r+.07,48),line,world,x,.005,z);l.rotation.x=-Math.PI/2}
  for(const x of[-7,7])mesh(box(.08,.01,20),line,world,x,.005,0);
- for(let i=0;i<40;i++){const a=i/40*6.283,h=4+(i*7)%9,b=mesh(box(3,h,3),bld,world,Math.sin(a)*19,h/2,Math.cos(a)*21);for(let y=1;y<h;y+=1.4)mesh(box(2.2,.5,3.05),0x223344,b,0,y-h/2,0)}
+ for(let i=0;i<40;i++){const a=i/40*6.283,h=4+(i*7)%9,b=mesh(box(3,h,3),tex(bld,facade,128,Math.round(h*40)),world,Math.sin(a)*19,h/2,Math.cos(a)*21);b.lookAt(0,h/2,0)}
  mesh(box(.2,3.4,.2),0x11998a,world,0,1.7,-10);mesh(box(.15,.15,1),0x11998a,world,0,3.3,-9.6);
  mesh(box(1.8,1.05,.05),new T.MeshLambertMaterial({color:0xffffff,transparent:true,opacity:.6}),world,0,3.45,-9.15);
  const rim=mesh(new T.TorusGeometry(.26,.022,8,32),0xff4a10,world,0,3.05,-8.84);rim.rotation.x=Math.PI/2;
@@ -97,18 +109,18 @@ function online(){msg='Buscando rival…';start('online');lobby=new Peer('bvr-sa
 const join_room=()=>{host=false;if(peer)link(peer.connect('bvr-sala-publica'))};
 
 // Partido
-const B=mesh(ball3(.12),0xd8641c,S);for(const r of[[0,0],[1.57,0],[0,1.57]])mesh(new T.TorusGeometry(.121,.004,4,32),0x111111,B).rotation.set(r[0],r[1],0);
+const B=mesh(new T.SphereGeometry(.12,32,24),tex(0xd8641c,grain(5000,2,.2),256,128),S);for(const r of[[0,0],[1.57,0],[0,1.57]])mesh(new T.TorusGeometry(.121,.004,4,32),0x111111,B).rotation.set(r[0],r[1],0);
 const vel=V();let holder=null,cool=0,score=[0,0],mode='',bots=[],rival=null,owner=true,vy=0,exitT=0;
 const board=new T.Group();S.add(board);
 function scoreboard(){const u=ui;ui=board;board.children.forEach(m=>m.material.map.dispose());board.clear();label(`Tú ${score[0]} - ${score[1]} Rival`,1.8,.35,0,0);board.position.set(0,4.6,-9.2);ui=u}
 const SKIN=0x8a5a3c;
 function limb(p,c,r1,r2,len,y){return mesh(new T.CylinderGeometry(r1,r2,len,10),c,p,0,y,0)}
-function avatar(c){const g=new T.Group();S.add(g);const shirt=mat(c),white=mat(0xf4f4f4);
+function avatar(c){const g=new T.Group();S.add(g);const shirt=tex(c,(g,w,h)=>{grain(2500,2,.1)(g,w,h);g.fillStyle='#fff';g.fillRect(0,0,w,14);g.fillRect(w*.22,0,8,h);g.fillRect(w*.72,0,8,h)},256,256),white=tex(0xf4f4f4,grain(2500,2,.08),128,128);
  limb(g,shirt,.24,.17,.62,1.25);limb(g,white,.18,.19,.14,.92);limb(g,SKIN,.06,.06,.1,1.6);
  mesh(ball3(.14),SKIN,g,0,1.76,0);mesh(ball3(.145),0x151010,g,0,1.8,.02).scale.y=.75;mesh(box(.3,.035,.3),shirt,g,0,1.82,0);
  const num=document.createElement('canvas');num.width=num.height=128;const x=num.getContext('2d');x.fillStyle='#fff';x.font='bold 90px sans-serif';x.textAlign='center';x.fillText(String(10+(c%80)),64,95);
  const nm=new T.MeshBasicMaterial({map:new T.CanvasTexture(num),transparent:true});for(const z of[-1,1])mesh(new T.PlaneGeometry(.3,.3),nm,g,0,1.3,z*.235).rotation.y=z<0?PI:0;
- g.legs=[-.11,.11].map(px=>{const hip=new T.Group();hip.position.set(px,.92,0);g.add(hip);limb(hip,white,.095,.08,.36,-.16);const knee=new T.Group();knee.position.y=-.36;hip.add(knee);limb(knee,SKIN,.065,.045,.46,-.23);mesh(box(.13,.1,.28),c,knee,0,-.5,-.05);hip.knee=knee;return hip});
+ g.legs=[-.11,.11].map(px=>{const hip=new T.Group();hip.position.set(px,.92,0);g.add(hip);limb(hip,white,.095,.08,.36,-.16);const knee=new T.Group();knee.position.y=-.36;hip.add(knee);limb(knee,SKIN,.065,.045,.46,-.23);mesh(box(.13,.1,.28),c,knee,0,-.5,-.05);hip.knee=knee;hip.children[0].visible=false;knee.children[0].visible=false;knee.children[1].scale.setScalar(1.3);return hip});
  g.hands=[-.35,.35].map(px=>mesh(ball3(.06),SKIN,S,px,1.1,0));g.arms=[0,1].map(()=>mesh(new T.CylinderGeometry(.055,.04,1,8),SKIN,S));g.last=g.position.clone();g.step=0;g.jt=0;return g}
 function animate(a,bot,dt){const p=a.position,v=Math.hypot(p.x-a.last.x,p.z-a.last.z)/dt;a.last.copy(p);const run=Math.min(1,v/2);a.step+=dt*(4+v*3);
  if(bot){a.jt=Math.max(0,a.jt-dt);p.y=Math.sin(a.jt/.6*PI)*.7}
@@ -159,8 +171,9 @@ R.setAnimationLoop(()=>{const dt=Math.min(clock.getDelta(),.033),menuOn=state=='
   h.hist.push([h.p.clone().sub(rig.position),dt]);if(h.hist.length>6)h.hist.shift();
   const fist=!I&&!M&&!Rg&&!up,grab=h.pinch||fist;
   const eye=cam.getWorldPosition(V()),see=B.position.clone().sub(eye),aimed=see.angleTo(h.p.clone().sub(eye))<.35&&see.length()<3,near=Math.hypot(see.x,see.z)<1.6;
-  if(grab&&!h.grab&&(aimed||near)){holder=h;owner=true;last='me';seq++}
-  if(!grab&&holder===h){holder=null;const a=h.hist[0],t=h.hist.slice(1).reduce((s,x)=>s+x[1],0)||dt;vel.copy(h.p).sub(rig.position).sub(a[0]).divideScalar(t);
+  const keep=holder===h&&h.side=='right'&&((I&&!Rg&&!P)||up),held=grab||keep;
+  if(grab&&!h.grab&&(aimed||near)){holder=h;owner=true;last='me';seq++;cool=3}
+  if(!held&&holder===h){holder=null;const a=h.hist[0],t=h.hist.slice(1).reduce((s,x)=>s+x[1],0)||dt;vel.copy(h.p).sub(rig.position).sub(a[0]).divideScalar(t);
    const look=cam.getWorldDirection(V()).setY(0).normalize(),to=RIM.clone().sub(B.position).setY(0),up=vel.y;
    if(up>.6&&look.angleTo(to)<.5)throwAt(B.position,Math.min(2.5,Math.abs(up-1.8)*.7));else{vel.multiplyScalar(1.5).addScaledVector(look,2+Math.max(0,up)*2)}cool=.2}
   h.grab=grab});
@@ -171,12 +184,12 @@ R.setAnimationLoop(()=>{const dt=Math.min(clock.getDelta(),.033),menuOn=state=='
    const goal=has?V(i*3-1.5,0,-5):holder&&holder.position?V(i?2:-2,0,-6):near?B.position.clone():me.clone();goal.y=0;const d=goal.sub(b.position),l=d.length();if(l>.3)b.position.addScaledVector(d,Math.min(1,3.4*dt/l));
    b.rotation.y=Math.atan2(RIM.x-b.position.x,RIM.z-b.position.z)+Math.PI;
    if(has){b.t+=dt;if(b.t>2){holder=null;cool=.6;last='bot';b.jt=.6;B.position.set(b.position.x,2.2,b.position.z);throwAt(B.position,1.4)}}
-   else if(cool<=0&&B.position.y<2&&Math.hypot(B.position.x-b.position.x,B.position.z-b.position.z)<.45&&(!holder||holder.position||Math.random()<dt*.7)){holder=b;b.t=0;cool=1;last='bot'}});
+   else if(cool<=0&&B.position.y<2&&Math.hypot(B.position.x-b.position.x,B.position.z-b.position.z)<.45&&(!holder||holder.position||Math.random()<dt*.1)){holder=b;b.t=0;cool=1;last='bot'}});
   if(holder&&holder.p){const d=holder.p.clone().sub(cam.getWorldPosition(V())).normalize();B.position.copy(holder.p).addScaledVector(d,.2)}
   else if(!holder){if(owner){physics(dt)}else last='rival'}
   bots.forEach(b=>animate(b,true,dt));rival&&animate(rival,false,dt);
   if((tick+=dt)>.05){tick=0;send()}}
- myBody(dt);stereo()});
+ myBody(dt);sky3d.rotation.y+=dt*.006;stereo()});
 document.getElementById('b').onclick=async ev=>{const t=ev.target;try{if(window.DeviceOrientationEvent&&DeviceOrientationEvent.requestPermission)await DeviceOrientationEvent.requestPermission();addEventListener('deviceorientation',turn);t.textContent='Cargando manos…';await startCam();t.hidden=true;document.documentElement.requestFullscreen&&document.documentElement.requestFullscreen().catch(()=>{})}catch(x){t.textContent='Permite la cámara y el movimiento (usa https)'}};
 stadium();paint();if(save.name){claim(save.name);show('main')}else show('name');
 </script></html>
